@@ -4,10 +4,16 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreReceiptRequest;
 use App\Models\Receipt;
-use EchoLabs\Prism\Enums\Provider;
-use EchoLabs\Prism\Prism;
-use EchoLabs\Prism\ValueObjects\Messages\UserMessage;
 use Illuminate\Support\Facades\Storage;
+use Inertia\Inertia;
+use Prism\Prism\Enums\Provider;
+use Prism\Prism\Facades\Prism;
+use Prism\Prism\Schema\ArraySchema;
+use Prism\Prism\Schema\NumberSchema;
+use Prism\Prism\Schema\ObjectSchema;
+use Prism\Prism\Schema\StringSchema;
+use Prism\Prism\ValueObjects\Media\Image;
+use Prism\Prism\ValueObjects\Messages\UserMessage;
 
 class ReceiptController extends Controller
 {
@@ -19,71 +25,51 @@ class ReceiptController extends Controller
         // Store the uploaded image
         $path = $request->file('image')->store('receipts', 'public');
 
-        // Define the JSON schema for structured output
-        $schema = [
-            'type' => 'object',
-            'properties' => [
-                'vendor' => [
-                    'type' => 'string',
-                    'description' => 'The name of the vendor/store',
-                ],
-                'date' => [
-                    'type' => 'string',
-                    'description' => 'The date of the purchase in YYYY-MM-DD format',
-                ],
-                'time' => [
-                    'type' => 'string',
-                    'description' => 'The time of purchase if available',
-                    'nullable' => true,
-                ],
-                'items' => [
-                    'type' => 'array',
-                    'items' => [
-                        'type' => 'object',
-                        'properties' => [
-                            'name' => ['type' => 'string'],
-                            'quantity' => ['type' => 'number'],
-                            'price' => ['type' => 'number'],
-                        ],
-                        'required' => ['name', 'price'],
-                    ],
-                ],
-                'subtotal' => [
-                    'type' => 'number',
-                    'description' => 'The subtotal before tax',
-                    'nullable' => true,
-                ],
-                'tax' => [
-                    'type' => 'number',
-                    'description' => 'The tax amount',
-                    'nullable' => true,
-                ],
-                'total' => [
-                    'type' => 'number',
-                    'description' => 'The total amount paid',
-                ],
-                'payment_method' => [
-                    'type' => 'string',
-                    'description' => 'The payment method used if available',
-                    'nullable' => true,
-                ],
+        // Define the JSON schema for structured output using Prism Schema classes
+        $itemSchema = new ObjectSchema(
+            name: 'item',
+            description: 'A line item from the receipt',
+            properties: [
+                new StringSchema('name', 'The item name'),
+                new NumberSchema('quantity', 'The quantity purchased', nullable: true),
+                new NumberSchema('price', 'The item price'),
             ],
-            'required' => ['vendor', 'date', 'total'],
-        ];
+            requiredFields: ['name', 'quantity', 'price']
+        );
+
+        $schema = new ObjectSchema(
+            name: 'receipt_data',
+            description: 'Structured receipt data',
+            properties: [
+                new StringSchema('vendor', 'The name of the vendor/store'),
+                new StringSchema('date', 'The date of the purchase in YYYY-MM-DD format'),
+                new StringSchema('time', 'The time of purchase if available', nullable: true),
+                new ArraySchema('items', 'List of items purchased', items: $itemSchema),
+                new NumberSchema('subtotal', 'The subtotal before tax', nullable: true),
+                new NumberSchema('tax', 'The tax amount', nullable: true),
+                new NumberSchema('total', 'The total amount paid'),
+                new StringSchema('payment_method', 'The payment method used', nullable: true),
+            ],
+            requiredFields: ['vendor', 'date', 'time', 'items', 'subtotal', 'tax', 'total', 'payment_method']
+        );
+
+        // Create the image from storage path
+        $image = Image::fromStoragePath($path, 'public');
 
         // Use Prism to process the receipt image with GPT-4o
         $response = Prism::structured()
             ->using(Provider::OpenAI, 'gpt-4o')
             ->withMessages([
-                UserMessage::make([
-                    'Extract all relevant information from this receipt image.',
-                    'Ensure all monetary values are numeric (not strings).',
-                    'Return the data in the specified JSON format.',
-                ])->image(Storage::disk('public')->path($path), 'image/jpeg'),
+                new UserMessage(
+                    'Extract all relevant information from this receipt image. '
+                    .'Ensure all monetary values are numeric (not strings). '
+                    .'Return the data in the specified JSON format.',
+                    [$image]
+                ),
             ])
-            ->withStructuredOutput('receipt_data', $schema)
+            ->withSchema($schema)
             ->withMaxTokens(2000)
-            ->generate();
+            ->asStructured();
 
         // Get the structured data from the response
         $parsedData = $response->structured;
@@ -94,9 +80,9 @@ class ReceiptController extends Controller
             'parsed_data' => $parsedData,
         ]);
 
-        // Return the parsed data back to Inertia
-        return back()->with([
-            'receipt' => $receipt,
+        // Return the parsed data back to Inertia as props
+        return Inertia::render('Receipts/Upload', [
+            'receipt' => $receipt->toArray(),
             'parsed_data' => $parsedData,
         ]);
     }
