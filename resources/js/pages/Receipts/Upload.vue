@@ -39,6 +39,22 @@ const handleSubmit = () => {
 };
 
 const hasResult = computed(() => props.parsed_data !== undefined);
+
+const fillFormCommand = computed(() => {
+    if (!props.receipt?.id) return '';
+    return `php artisan expense:fill-form ${props.receipt.id}`;
+});
+
+const copyCommand = async () => {
+    if (!fillFormCommand.value) return;
+    
+    try {
+        await navigator.clipboard.writeText(fillFormCommand.value);
+        alert('Command copied to clipboard!');
+    } catch (err) {
+        alert('Failed to copy command');
+    }
+};
 </script>
 
 <template>
@@ -197,6 +213,34 @@ const hasResult = computed(() => props.parsed_data !== undefined);
                                         </div>
                                     </div>
                                 </div>
+                            </div>
+
+                            <!-- Auto-fill Form Button -->
+                            <div v-if="receipt?.id" class="mt-4 rounded-lg border-2 border-[#f53003] bg-[#fff2f2] p-4 dark:border-[#FF4433] dark:bg-[#1D0002]">
+                                <div class="mb-2 flex items-center gap-2">
+                                    <svg class="h-5 w-5 text-[#f53003] dark:text-[#FF4433]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                                    </svg>
+                                    <h3 class="font-medium text-[#f53003] dark:text-[#FF4433]">Auto-Fill Google Form</h3>
+                                </div>
+                                <p class="mb-3 text-sm text-[#706f6c] dark:text-[#A1A09A]">
+                                    Run this command in your terminal to automatically fill the expense form:
+                                </p>
+                                <div class="flex gap-2">
+                                    <code class="flex-1 overflow-x-auto rounded bg-[#1b1b18] px-3 py-2 text-sm font-mono text-white dark:bg-black">
+                                        {{ fillFormCommand }}
+                                    </code>
+                                    <button
+                                        @click="copyCommand"
+                                        type="button"
+                                        class="rounded-lg border border-[#f53003] bg-white px-4 py-2 text-sm font-medium text-[#f53003] transition-colors hover:bg-[#fff2f2] dark:border-[#FF4433] dark:bg-[#161615] dark:text-[#FF4433] dark:hover:bg-[#1D0002]"
+                                    >
+                                        Copy
+                                    </button>
+                                </div>
+                                <p class="mt-2 text-xs text-[#706f6c] dark:text-[#A1A09A]">
+                                    The browser will open automatically with the form pre-filled. Review and click Submit.
+                                </p>
                             </div>
 
                             <!-- Raw JSON -->

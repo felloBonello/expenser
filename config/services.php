@@ -35,4 +35,9 @@ return [
         ],
     ],
 
+    'google_form' => [
+        'url' => env('GOOGLE_FORM_URL'),
+        'headless' => env('PLAYWRIGHT_HEADLESS', false),
+    ],
+
 ];
