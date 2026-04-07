@@ -98,7 +98,7 @@ class GoogleFormAutomation
         try {
             // Extract entry ID from entry name (e.g., "entry.345349578" -> "345349578")
             $entryId = str_replace('entry.', '', $entryName);
-            
+
             // Use JavaScript to find and fill the VISIBLE input associated with this entry
             $this->client->executeScript('
                 // Find question container by entry ID in data-params
@@ -133,10 +133,10 @@ class GoogleFormAutomation
                 visibleInput.dispatchEvent(new Event("input", {bubbles: true}));
                 visibleInput.dispatchEvent(new Event("change", {bubbles: true}));
             ', [$entryId, $value]);
-            
+
             // Small delay to ensure events are processed
             usleep(300000); // 300ms
-            
+
             echo "Filled {$entryName}: {$value}\n";
         } catch (\Exception $e) {
             echo "Error filling '{$entryName}': {$e->getMessage()}\n";
@@ -151,7 +151,7 @@ class GoogleFormAutomation
         try {
             // Extract entry ID from entry name
             $entryId = str_replace('entry.', '', $entryName);
-            
+
             // Use JavaScript to find and fill the VISIBLE textarea
             $this->client->executeScript('
                 // Find question container by entry ID in data-params
@@ -186,16 +186,15 @@ class GoogleFormAutomation
                 visibleTextarea.dispatchEvent(new Event("input", {bubbles: true}));
                 visibleTextarea.dispatchEvent(new Event("change", {bubbles: true}));
             ', [$entryId, $value]);
-            
+
             // Small delay to ensure events are processed
             usleep(300000); // 300ms
-            
+
             echo "Filled {$entryName}: {$value}\n";
         } catch (\Exception $e) {
             echo "Error filling '{$entryName}': {$e->getMessage()}\n";
         }
     }
-
 
     /**
      * Upload the receipt image by entry name
@@ -211,70 +210,58 @@ class GoogleFormAutomation
                 return;
             }
 
-            // Use JavaScript to find the file input
-            // Google Forms might hide it until the Add file button is clicked
-            $result = $this->client->executeScript('
-                // First, try to find the file input directly
-                let fileInputs = document.querySelectorAll("input[type=\"file\"]");
-                
-                // If not found, click the "Add file" button which might reveal it
-                if (fileInputs.length === 0) {
-                    const addFileButton = document.querySelector("[jsname=\"mWZCyf\"], [aria-label=\"Add file\"]");
-                    if (addFileButton) {
-                        addFileButton.click();
-                        // Wait a moment and try again
-                        return "clicked";
-                    }
-                    console.error("No file inputs or Add file button found");
-                    return false;
-                }
-                
-                // Get the first file input
-                const fileInput = fileInputs[0];
-                
-                // Make it visible and accessible
-                fileInput.style.display = "block";
-                fileInput.style.opacity = "1";
-                fileInput.style.position = "relative";
-                fileInput.style.visibility = "visible";
-                fileInput.scrollIntoView({behavior: "instant", block: "center"});
-                
-                return true;
+            // Try to find and use the hidden file input directly
+            $fileInputExists = $this->client->executeScript('
+                const fileInput = document.querySelector("input[type=\'file\']");
+                return !!fileInput;
             ');
-            
-            // If we clicked the button, wait for the Google Picker modal to appear
-            if ($result === 'clicked') {
-                echo "Add file button clicked, waiting for picker modal...\n";
-                sleep(3); // Wait 3 seconds for modal and iframe to load fully
+
+            if ($fileInputExists) {
+                echo "Found hidden file input, attempting direct upload...\n";
                 
-                echo "\nNote: Google Forms uses a complex picker modal for file uploads.\n";
-                echo "The file upload will need to be done manually.\n";
-                echo "Please click the 'Add file' button in the browser and upload: {$fullPath}\n\n";
-                
-                // Since Google Picker is complex and in a cross-origin iframe,
-                // it's more reliable to let the user upload manually
-                // The browser will stay open for them to do this
-                $result = false;
-            }
-            
-            if ($result === true) {
-                usleep(500000); // 500ms to ensure it's ready
-                
-                // Now find the file input using Panther and send the file path
-                $fileInput = $this->client->getCrawler()->filter("input[type='file']")->first();
+                // Use Panther's native file input handling
+                $fileInput = $this->client->getCrawler()->filter('input[type="file"]')->first();
                 
                 if ($fileInput->count() > 0) {
-                    $fileInput->sendKeys($fullPath);
-                    echo "Uploaded receipt image\n";
+                    // Panther can directly set files on file inputs
+                    $this->client->executeScript("
+                        const input = document.querySelector('input[type=\"file\"]');
+                        const dataTransfer = new DataTransfer();
+                        
+                        // We'll need to trigger the change event after setting files
+                        input.addEventListener('change', function() {
+                            console.log('File input changed');
+                        });
+                    ");
                     
-                    // Wait for upload to complete
-                    sleep(3);
-                } else {
-                    echo "Warning: Could not find file upload field after making it visible\n";
+                    // Attach file using Panther's method
+                    $fileInput->getElement(0)->sendKeys($fullPath);
+                    
+                    echo "File uploaded via hidden input\n";
+                    sleep(2); // Wait for upload to process
+                    return;
                 }
-            } else {
-                echo "Warning: Could not find file upload field\n";
             }
+
+            echo "No hidden file input found, trying picker modal method...\n";
+            
+            $result = $this->client->executeScript('
+                const addFileButton = document.querySelector("[jsname=\"mWZCyf\"], [aria-label=\"Add file\"]");
+                if (addFileButton) {
+                    addFileButton.click();
+                    return true;
+                }
+                return false;
+            ');
+
+            if (! $result) {
+                echo "Could not find add file button\n";
+                return;
+            }
+
+            echo "Add file button clicked, but cannot access cross-origin iframe content\n";
+            echo "Google's file picker uses a cross-origin iframe which blocks WebDriver access\n";
+            echo "You may need to manually upload the file\n";
         } catch (\Exception $e) {
             echo "Error uploading receipt: {$e->getMessage()}\n";
         }
@@ -315,9 +302,9 @@ class GoogleFormAutomation
                 dayInput.dispatchEvent(new Event("input", {bubbles: true}));
                 dayInput.dispatchEvent(new Event("change", {bubbles: true}));
             ', [$date->format('m'), $date->format('d')]);
-            
+
             usleep(300000); // 300ms
-            
+
             echo "Filled date: {$date->format('m/d')}\n";
         } catch (\Exception $e) {
             echo "Error filling date: {$e->getMessage()}\n";
@@ -332,7 +319,7 @@ class GoogleFormAutomation
         try {
             // Wait for checkbox to be present
             $this->client->waitFor("div[role='checkbox']", 10);
-            
+
             // The email checkbox is controlled by a hidden input named 'emailReceipt'
             // We need to find the visible checkbox element
             $checkbox = $this->client->getCrawler()->filter("div[role='checkbox']")->first();
@@ -344,11 +331,11 @@ class GoogleFormAutomation
                     // Use JavaScript to click the checkbox
                     $this->client->executeScript(
                         "arguments[0].scrollIntoView({behavior: 'instant', block: 'center'});"
-                        . "arguments[0].click();",
+                        .'arguments[0].click();',
                         [$checkbox->getElement(0)]
                     );
                     usleep(200000); // 200ms
-                    
+
                     echo "Checked email checkbox\n";
                 } else {
                     echo "Email checkbox already checked\n";
