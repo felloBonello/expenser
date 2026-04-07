@@ -22,10 +22,14 @@ class GoogleFormAutomation
     }
 
     /**
-     * Fill the expense form with receipt data
+     * Initialize the browser client if not already initialized
      */
-    public function fillExpenseForm(Receipt $receipt): void
+    protected function initializeBrowser(): void
     {
+        if (isset($this->client)) {
+            return;
+        }
+
         // Use a persistent Chrome profile directory to save login session
         $userDataDir = storage_path('playwright/chrome-profile');
 
@@ -41,16 +45,26 @@ class GoogleFormAutomation
             $this->headless ? '--headless' : '--start-maximized',
         ]);
 
-        try {
-            echo "Opening Google Form...\n";
-            echo "If this is your first time, you may need to log in to Google.\n";
-            echo "Your session will be saved for future runs.\n\n";
+        echo "Browser initialized.\n";
+        echo "If this is your first time, you may need to log in to Google.\n";
+        echo "Your session will be saved for future runs.\n\n";
+    }
 
-            // Navigate to the form
+    /**
+     * Fill the expense form with receipt data
+     */
+    public function fillExpenseForm(Receipt $receipt): void
+    {
+        $this->initializeBrowser();
+
+        try {
+            echo "Opening Google Form for receipt #{$receipt->id}...\n";
+
+            // Navigate to the form (this will open in a new tab if browser is already open)
             $crawler = $this->client->request('GET', $this->formUrl);
 
-            // Wait longer for initial page load and potential authentication
-            echo "Waiting for form to load (this may take a moment if logging in)...\n";
+            // Wait for form to load
+            echo "Waiting for form to load...\n";
             $this->client->waitFor('[role="listitem"]', 60);
 
             // Fill form fields by entry name
@@ -70,23 +84,13 @@ class GoogleFormAutomation
             // Fill additional information (textarea)
             $this->fillTextareaByName('entry.1415376204', 'Friday lunch');
 
-            // Upload receipt image
-            $this->uploadReceiptImageByName($receipt->image_path);
-
             // Check the email checkbox
             $this->checkEmailCheckboxByName();
 
-            // Leave browser open for user review
-            // Browser will stay open until user closes it
-            echo "Form filled successfully! Review and submit manually.\n";
-            echo "Press Ctrl+C when done to close the browser.\n";
-
-            // Keep the script running
-            while (true) {
-                sleep(1);
-            }
+            echo "Form filled successfully for receipt #{$receipt->id}!\n";
+            echo "Remember to manually upload the receipt image from your Desktop.\n\n";
         } catch (\Exception $e) {
-            throw new \Exception("Failed to fill form: {$e->getMessage()}");
+            throw new \Exception("Failed to fill form for receipt #{$receipt->id}: {$e->getMessage()}");
         }
     }
 
@@ -197,77 +201,6 @@ class GoogleFormAutomation
     }
 
     /**
-     * Upload the receipt image by entry name
-     */
-    protected function uploadReceiptImageByName(string $imagePath): void
-    {
-        try {
-            $fullPath = Storage::disk('public')->path($imagePath);
-
-            if (! file_exists($fullPath)) {
-                echo "Warning: Receipt image not found at {$fullPath}\n";
-
-                return;
-            }
-
-            // Try to find and use the hidden file input directly
-            $fileInputExists = $this->client->executeScript('
-                const fileInput = document.querySelector("input[type=\'file\']");
-                return !!fileInput;
-            ');
-
-            if ($fileInputExists) {
-                echo "Found hidden file input, attempting direct upload...\n";
-                
-                // Use Panther's native file input handling
-                $fileInput = $this->client->getCrawler()->filter('input[type="file"]')->first();
-                
-                if ($fileInput->count() > 0) {
-                    // Panther can directly set files on file inputs
-                    $this->client->executeScript("
-                        const input = document.querySelector('input[type=\"file\"]');
-                        const dataTransfer = new DataTransfer();
-                        
-                        // We'll need to trigger the change event after setting files
-                        input.addEventListener('change', function() {
-                            console.log('File input changed');
-                        });
-                    ");
-                    
-                    // Attach file using Panther's method
-                    $fileInput->getElement(0)->sendKeys($fullPath);
-                    
-                    echo "File uploaded via hidden input\n";
-                    sleep(2); // Wait for upload to process
-                    return;
-                }
-            }
-
-            echo "No hidden file input found, trying picker modal method...\n";
-            
-            $result = $this->client->executeScript('
-                const addFileButton = document.querySelector("[jsname=\"mWZCyf\"], [aria-label=\"Add file\"]");
-                if (addFileButton) {
-                    addFileButton.click();
-                    return true;
-                }
-                return false;
-            ');
-
-            if (! $result) {
-                echo "Could not find add file button\n";
-                return;
-            }
-
-            echo "Add file button clicked, but cannot access cross-origin iframe content\n";
-            echo "Google's file picker uses a cross-origin iframe which blocks WebDriver access\n";
-            echo "You may need to manually upload the file\n";
-        } catch (\Exception $e) {
-            echo "Error uploading receipt: {$e->getMessage()}\n";
-        }
-    }
-
-    /**
      * Fill the date field by entry name (MM/DD format)
      */
     protected function fillDateFieldByName(string $dateString): void
@@ -346,6 +279,32 @@ class GoogleFormAutomation
         } catch (\Exception $e) {
             echo "Error checking email checkbox: {$e->getMessage()}\n";
         }
+    }
+
+    /**
+     * Copy receipt image to an accessible location on Desktop with date-based filename
+     */
+    public function copyReceiptToAccessibleLocation(Receipt $receipt): string
+    {
+        $fullPath = Storage::disk('public')->path($receipt->image_path);
+
+        if (! file_exists($fullPath)) {
+            throw new \Exception("Receipt image not found at {$fullPath}");
+        }
+
+        // Get date from parsed data for filename
+        $date = $receipt->parsed_data['date'] ?? date('Y-m-d');
+        $formattedDate = str_replace('-', '_', $date);
+
+        // Create filename: receipt_YYYY_MM_DD_job_X_receipt_Y.ext
+        $extension = pathinfo($fullPath, PATHINFO_EXTENSION);
+        $filename = "receipt_{$formattedDate}_job_{$receipt->expense_job_id}_receipt_{$receipt->id}.{$extension}";
+
+        // Copy to Desktop
+        $desktopPath = $_SERVER['HOME'].'/Desktop/'.$filename;
+        copy($fullPath, $desktopPath);
+
+        return $desktopPath;
     }
 
     /**

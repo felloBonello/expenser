@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Receipt extends Model
 {
@@ -12,6 +13,7 @@ class Receipt extends Model
 
     protected $fillable = [
         'user_id',
+        'expense_job_id',
         'image_path',
         'parsed_data',
     ];
@@ -26,5 +28,13 @@ class Receipt extends Model
         return [
             'parsed_data' => 'array',
         ];
+    }
+
+    /**
+     * Get the expense job that owns this receipt.
+     */
+    public function expenseJob(): BelongsTo
+    {
+        return $this->belongsTo(ExpenseJob::class);
     }
 }

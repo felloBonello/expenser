@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreReceiptRequest;
+use App\Models\ExpenseJob;
 use App\Models\Receipt;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
@@ -22,8 +23,10 @@ class ReceiptController extends Controller
      */
     public function __invoke(StoreReceiptRequest $request)
     {
-        // Store the uploaded image
-        $path = $request->file('image')->store('receipts', 'public');
+        // Create a new expense job for this batch of receipts
+        $expenseJob = ExpenseJob::create([
+            'name' => 'Receipt batch '.now()->format('Y-m-d H:i:s'),
+        ]);
 
         // Define the JSON schema for structured output using Prism Schema classes
         $itemSchema = new ObjectSchema(
@@ -53,37 +56,51 @@ class ReceiptController extends Controller
             requiredFields: ['vendor', 'date', 'time', 'items', 'subtotal', 'tax', 'total', 'payment_method']
         );
 
-        // Create the image from storage path
-        $image = Image::fromStoragePath($path, 'public');
+        $receipts = [];
 
-        // Use Prism to process the receipt image with GPT-4o
-        $response = Prism::structured()
-            ->using(Provider::OpenAI, 'gpt-4o')
-            ->withMessages([
-                new UserMessage(
-                    'Extract all relevant information from this receipt image. '
-                    .'Ensure all monetary values are numeric (not strings). '
-                    .'Return the data in the specified JSON format.',
-                    [$image]
-                ),
-            ])
-            ->withSchema($schema)
-            ->withMaxTokens(2000)
-            ->asStructured();
+        // Process each uploaded image
+        foreach ($request->file('images') as $imageFile) {
+            // Store the uploaded image
+            $path = $imageFile->store('receipts', 'public');
 
-        // Get the structured data from the response
-        $parsedData = $response->structured;
+            // Create the image from storage path
+            $image = Image::fromStoragePath($path, 'public');
 
-        // Create the receipt record
-        $receipt = Receipt::create([
-            'image_path' => $path,
-            'parsed_data' => $parsedData,
-        ]);
+            // Use Prism to process the receipt image with GPT-4o
+            $response = Prism::structured()
+                ->using(Provider::OpenAI, 'gpt-4o')
+                ->withMessages([
+                    new UserMessage(
+                        'Extract all relevant information from this receipt image. '
+                        .'Ensure all monetary values are numeric (not strings). '
+                        .'Return the data in the specified JSON format.',
+                        [$image]
+                    ),
+                ])
+                ->withSchema($schema)
+                ->withMaxTokens(2000)
+                ->asStructured();
 
-        // Return the parsed data back to Inertia as props
+            // Get the structured data from the response
+            $parsedData = $response->structured;
+
+            // Create the receipt record
+            $receipt = Receipt::create([
+                'expense_job_id' => $expenseJob->id,
+                'image_path' => $path,
+                'parsed_data' => $parsedData,
+            ]);
+
+            $receipts[] = $receipt;
+        }
+
+        // Reload the expense job with all its receipts
+        $expenseJob->load('receipts');
+
+        // Return the expense job and all receipts back to Inertia as props
         return Inertia::render('Receipts/Upload', [
-            'receipt' => $receipt->toArray(),
-            'parsed_data' => $parsedData,
+            'job' => $expenseJob->toArray(),
+            'receipts' => $receipts,
         ]);
     }
 }
