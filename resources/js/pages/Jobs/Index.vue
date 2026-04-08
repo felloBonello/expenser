@@ -27,7 +27,7 @@ defineProps<{
     <div
         class="min-h-screen bg-[#FDFDFC] p-6 text-[#1b1b18] lg:p-8 dark:bg-[#0a0a0a] dark:text-[#EDEDEC]"
     >
-        <div class="mx-auto max-w-4xl">
+        <div class="mx-auto max-w-7xl">
             <div class="mb-8 flex items-center justify-between">
                 <div>
                     <h1 class="text-3xl font-semibold">Expense Jobs</h1>
