@@ -22,6 +22,7 @@ class StoreReceiptRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'job_id' => ['nullable', 'exists:expense_jobs,id'],
             'images' => ['required', 'array', 'min:1'],
             'images.*' => ['required', 'image', 'mimes:jpeg,jpg,png,webp', 'max:10240'],
         ];

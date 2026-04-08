@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, useForm } from '@inertiajs/vue3';
+import { Head, Link, useForm, router } from '@inertiajs/vue3';
 import StoreReceipt from '@/actions/App/Http/Controllers/ReceiptController';
 import { computed, ref } from 'vue';
 
@@ -21,8 +21,14 @@ const props = defineProps<{
 }>();
 
 const form = useForm({
+    job_id: props.job?.id || null,
     images: [] as File[],
 });
+
+const deletingReceiptId = ref<number | null>(null);
+const expandedReceiptId = ref<number | null>(null);
+
+const isEditingJob = computed(() => !!props.job?.id);
 
 const imagePreviews = ref<string[]>([]);
 
@@ -33,7 +39,7 @@ const handleFileChange = (event: Event) => {
     if (files.length > 0) {
         form.images = files;
         imagePreviews.value = [];
-        
+
         files.forEach((file) => {
             const reader = new FileReader();
             reader.onload = (e) => {
@@ -59,7 +65,7 @@ const fillFormCommand = computed(() => {
 
 const copyCommand = async () => {
     if (!fillFormCommand.value) return;
-    
+
     try {
         await navigator.clipboard.writeText(fillFormCommand.value);
         alert('Command copied to clipboard!');
@@ -67,22 +73,61 @@ const copyCommand = async () => {
         alert('Failed to copy command');
     }
 };
+
+const deleteReceipt = (receiptId: number) => {
+    if (confirm('Are you sure you want to delete this receipt? This action cannot be undone.')) {
+        deletingReceiptId.value = receiptId;
+        router.delete(`/receipts/${receiptId}`, {
+            preserveScroll: true,
+            onFinish: () => {
+                deletingReceiptId.value = null;
+            },
+        });
+    }
+};
+
+const getImageUrl = (imagePath: string) => {
+    return `/storage/${imagePath}`;
+};
+
+const toggleImageExpand = (receiptId: number) => {
+    if (expandedReceiptId.value === receiptId) {
+        expandedReceiptId.value = null;
+    } else {
+        expandedReceiptId.value = receiptId;
+    }
+};
 </script>
 
 <template>
-    <Head title="Upload Receipt">
+    <Head :title="isEditingJob ? `Edit Job: ${job?.name}` : 'Upload Receipts'">
         <link rel="preconnect" href="https://rsms.me/" />
         <link rel="stylesheet" href="https://rsms.me/inter/inter.css" />
     </Head>
 
-    <div
-        class="min-h-screen bg-[#FDFDFC] p-6 text-[#1b1b18] lg:p-8 dark:bg-[#0a0a0a] dark:text-[#EDEDEC]"
-    >
-        <div class="mx-auto max-w-4xl">
+    <div class="min-h-screen bg-[#FDFDFC] p-6 text-[#1b1b18] lg:p-8 dark:bg-[#0a0a0a] dark:text-[#EDEDEC]">
+        <div class="mx-auto max-w-6xl">
             <div class="mb-8">
-                <h1 class="text-3xl font-semibold">Receipt Scanner</h1>
+                <div class="mb-4">
+                    <Link
+                        href="/jobs"
+                        class="inline-flex items-center gap-2 text-sm text-[#706f6c] hover:text-[#1b1b18] dark:text-[#A1A09A] dark:hover:text-[#EDEDEC]"
+                    >
+                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                        </svg>
+                        Back to Jobs
+                    </Link>
+                </div>
+                <h1 class="text-3xl font-semibold">
+                    {{ isEditingJob ? job?.name : 'Receipt Scanner' }}
+                </h1>
                 <p class="mt-2 text-[#706f6c] dark:text-[#A1A09A]">
-                    Upload a receipt image and we'll extract the details for you.
+                    {{
+                        isEditingJob
+                            ? `${receipts?.length || 0} receipt${receipts?.length !== 1 ? 's' : ''} in this job`
+                            : "Upload receipt images and we'll extract the details for you."
+                    }}
                 </p>
             </div>
 
@@ -91,20 +136,16 @@ const copyCommand = async () => {
                 <div
                     class="rounded-lg bg-white p-6 shadow-[inset_0px_0px_0px_1px_rgba(26,26,0,0.16)] dark:bg-[#161615] dark:shadow-[inset_0px_0px_0px_1px_#fffaed2d]"
                 >
-                    <h2 class="mb-4 text-lg font-medium">Upload Receipt</h2>
+                    <h2 class="mb-4 text-lg font-medium">
+                        {{ isEditingJob ? 'Add More Receipts' : 'Upload Receipts' }}
+                    </h2>
 
                     <form @submit.prevent="handleSubmit">
                         <div class="mb-4">
                             <label
                                 class="mb-2 block cursor-pointer rounded-lg border-2 border-dashed border-[#e3e3e0] bg-[#FDFDFC] p-8 text-center transition-colors hover:border-[#f53003] dark:border-[#3E3E3A] dark:bg-[#0a0a0a] dark:hover:border-[#FF4433]"
                             >
-                                <input
-                                    type="file"
-                                    accept="image/*"
-                                    multiple
-                                    class="hidden"
-                                    @change="handleFileChange"
-                                />
+                                <input type="file" accept="image/*" multiple class="hidden" @change="handleFileChange" />
                                 <svg
                                     class="mx-auto mb-3 h-12 w-12 text-[#706f6c] dark:text-[#A1A09A]"
                                     fill="none"
@@ -148,10 +189,12 @@ const copyCommand = async () => {
                         <button
                             type="submit"
                             :disabled="form.images.length === 0 || form.processing"
-                            class="w-full rounded-lg border border-black bg-[#1b1b18] px-5 py-2.5 text-sm font-medium leading-normal text-white transition-colors hover:bg-black disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#eeeeec] dark:bg-[#eeeeec] dark:text-[#1C1C1A] dark:hover:border-white dark:hover:bg-white"
+                            class="w-full rounded-lg border border-black bg-[#1b1b18] px-5 py-2.5 text-sm leading-normal font-medium text-white transition-colors hover:bg-black disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#eeeeec] dark:bg-[#eeeeec] dark:text-[#1C1C1A] dark:hover:border-white dark:hover:bg-white"
                         >
                             <span v-if="form.processing">Processing {{ form.images.length }} receipt{{ form.images.length > 1 ? 's' : '' }}...</span>
-                            <span v-else>Scan {{ form.images.length > 0 ? form.images.length : '' }} Receipt{{ form.images.length > 1 ? 's' : '' }}</span>
+                            <span v-else
+                                >Scan {{ form.images.length > 0 ? form.images.length : '' }} Receipt{{ form.images.length > 1 ? 's' : '' }}</span
+                            >
                         </button>
                     </form>
                 </div>
@@ -162,13 +205,37 @@ const copyCommand = async () => {
                 >
                     <h2 class="mb-4 text-lg font-medium">Extracted Data</h2>
 
+                    <!-- Auto-fill Form Button for entire job -->
+                    <div v-if="job?.id" class="my-4 rounded-lg border-2 border-[#f53003] bg-[#fff2f2] p-4 dark:border-[#FF4433] dark:bg-[#1D0002]">
+                        <div class="mb-2 flex items-center gap-2">
+                            <svg class="h-5 w-5 text-[#f53003] dark:text-[#FF4433]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                            </svg>
+                            <h3 class="font-medium text-[#f53003] dark:text-[#FF4433]">Auto-Fill Google Forms</h3>
+                        </div>
+                        <p class="mb-3 text-sm text-[#706f6c] dark:text-[#A1A09A]">
+                            Run this command to automatically fill {{ receipts.length }} expense form{{ receipts.length > 1 ? 's' : '' }} in separate
+                            tabs:
+                        </p>
+                        <div class="flex gap-2">
+                            <code class="flex-1 overflow-x-auto rounded bg-[#1b1b18] px-3 py-2 font-mono text-sm text-white dark:bg-black">
+                                {{ fillFormCommand }}
+                            </code>
+                            <button
+                                @click="copyCommand"
+                                type="button"
+                                class="rounded-lg border border-[#f53003] bg-white px-4 py-2 text-sm font-medium text-[#f53003] transition-colors hover:bg-[#fff2f2] dark:border-[#FF4433] dark:bg-[#161615] dark:text-[#FF4433] dark:hover:bg-[#1D0002]"
+                            >
+                                Copy
+                            </button>
+                        </div>
+                        <p class="mt-2 text-xs text-[#706f6c] dark:text-[#A1A09A]">
+                            Each receipt will be processed sequentially. Receipt images will be copied to your Desktop for easy manual upload.
+                        </p>
+                    </div>
+
                     <div v-if="!hasResult" class="text-center text-[#706f6c] dark:text-[#A1A09A]">
-                        <svg
-                            class="mx-auto mb-3 h-12 w-12"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
-                        >
+                        <svg class="mx-auto mb-3 h-12 w-12" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path
                                 stroke-linecap="round"
                                 stroke-linejoin="round"
@@ -182,54 +249,67 @@ const copyCommand = async () => {
                     <div v-else class="space-y-4">
                         <!-- Display results for each receipt in the job -->
                         <div v-if="receipts && receipts.length > 0">
-                            <div class="mb-4 rounded-lg border border-[#f53003] bg-[#fff2f2] p-3 dark:border-[#FF4433] dark:bg-[#1D0002]">
-                                <div class="text-sm font-medium text-[#f53003] dark:text-[#FF4433]">
-                                    {{ receipts.length }} receipt{{ receipts.length > 1 ? 's' : '' }} processed successfully!
-                                </div>
-                            </div>
-
                             <!-- Display each receipt -->
                             <div class="space-y-4">
                                 <div
                                     v-for="(receipt, index) in receipts"
                                     :key="receipt.id"
                                     class="rounded-lg border border-[#e3e3e0] p-4 dark:border-[#3E3E3A]"
+                                    :class="{ 'opacity-50': deletingReceiptId === receipt.id }"
                                 >
-                                    <div class="mb-3 border-b border-[#e3e3e0] pb-2 font-medium dark:border-[#3E3E3A]">
-                                        Receipt #{{ index + 1 }}
+                                    <div class="mb-3 flex items-center justify-between border-b border-[#e3e3e0] pb-2 dark:border-[#3E3E3A]">
+                                        <div class="font-medium">Receipt #{{ index + 1 }}</div>
+                                        <button
+                                            v-if="isEditingJob"
+                                            @click="deleteReceipt(receipt.id)"
+                                            :disabled="deletingReceiptId === receipt.id"
+                                            class="inline-flex items-center gap-1 rounded-lg border border-red-600 bg-white px-3 py-1.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#161615] dark:hover:bg-red-950"
+                                        >
+                                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path
+                                                    stroke-linecap="round"
+                                                    stroke-linejoin="round"
+                                                    stroke-width="2"
+                                                    d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                                                />
+                                            </svg>
+                                            {{ deletingReceiptId === receipt.id ? 'Deleting...' : 'Delete' }}
+                                        </button>
                                     </div>
 
                                     <div class="space-y-3">
-                                        <div
-                                            v-if="receipt.parsed_data.vendor"
-                                            class="rounded-lg border border-[#e3e3e0] p-3 dark:border-[#3E3E3A]"
-                                        >
-                                            <div class="text-xs font-medium uppercase text-[#706f6c] dark:text-[#A1A09A]">
-                                                Vendor
+                                        <!-- Receipt Image -->
+                                        <div class="rounded-lg border border-[#e3e3e0] p-3 dark:border-[#3E3E3A]">
+                                            <div class="mb-2 flex items-center justify-between">
+                                                <div class="text-xs font-medium text-[#706f6c] uppercase dark:text-[#A1A09A]">Receipt Image</div>
+                                                <button
+                                                    @click="toggleImageExpand(receipt.id)"
+                                                    class="text-xs text-[#f53003] hover:underline dark:text-[#FF4433]"
+                                                >
+                                                    {{ expandedReceiptId === receipt.id ? 'Collapse' : 'Expand' }}
+                                                </button>
                                             </div>
+                                            <img
+                                                :src="getImageUrl(receipt.image_path)"
+                                                :alt="`Receipt from ${receipt.parsed_data.vendor || 'vendor'}`"
+                                                :class="expandedReceiptId === receipt.id ? 'w-full' : 'h-32 w-full object-contain'"
+                                                class="cursor-pointer rounded-lg border border-[#e3e3e0] transition-all dark:border-[#3E3E3A]"
+                                                @click="toggleImageExpand(receipt.id)"
+                                            />
+                                        </div>
+                                        <div v-if="receipt.parsed_data.vendor" class="rounded-lg border border-[#e3e3e0] p-3 dark:border-[#3E3E3A]">
+                                            <div class="text-xs font-medium text-[#706f6c] uppercase dark:text-[#A1A09A]">Vendor</div>
                                             <div class="mt-1 font-medium">{{ receipt.parsed_data.vendor }}</div>
                                         </div>
 
-                                        <div
-                                            v-if="receipt.parsed_data.date"
-                                            class="rounded-lg border border-[#e3e3e0] p-3 dark:border-[#3E3E3A]"
-                                        >
-                                            <div class="text-xs font-medium uppercase text-[#706f6c] dark:text-[#A1A09A]">
-                                                Date
-                                            </div>
+                                        <div v-if="receipt.parsed_data.date" class="rounded-lg border border-[#e3e3e0] p-3 dark:border-[#3E3E3A]">
+                                            <div class="text-xs font-medium text-[#706f6c] uppercase dark:text-[#A1A09A]">Date</div>
                                             <div class="mt-1">{{ receipt.parsed_data.date }}</div>
                                         </div>
 
-                                        <div
-                                            v-if="receipt.parsed_data.total"
-                                            class="rounded-lg border border-[#e3e3e0] p-3 dark:border-[#3E3E3A]"
-                                        >
-                                            <div class="text-xs font-medium uppercase text-[#706f6c] dark:text-[#A1A09A]">
-                                                Total
-                                            </div>
-                                            <div class="mt-1 text-xl font-semibold">
-                                                ${{ Number(receipt.parsed_data.total).toFixed(2) }}
-                                            </div>
+                                        <div v-if="receipt.parsed_data.total" class="rounded-lg border border-[#e3e3e0] p-3 dark:border-[#3E3E3A]">
+                                            <div class="text-xs font-medium text-[#706f6c] uppercase dark:text-[#A1A09A]">Total</div>
+                                            <div class="mt-1 text-xl font-semibold">${{ Number(receipt.parsed_data.total).toFixed(2) }}</div>
                                         </div>
 
                                         <!-- Raw JSON for this receipt -->
@@ -239,40 +319,12 @@ const copyCommand = async () => {
                                             >
                                                 View Raw JSON
                                             </summary>
-                                            <pre
-                                                class="mt-2 overflow-auto rounded-lg bg-[#FDFDFC] p-4 text-xs dark:bg-[#0a0a0a]"
-                                            >{{ JSON.stringify(receipt.parsed_data, null, 2) }}</pre>
+                                            <pre class="mt-2 overflow-auto rounded-lg bg-[#FDFDFC] p-4 text-xs dark:bg-[#0a0a0a]">{{
+                                                JSON.stringify(receipt.parsed_data, null, 2)
+                                            }}</pre>
                                         </details>
                                     </div>
                                 </div>
-                            </div>
-
-                            <!-- Auto-fill Form Button for entire job -->
-                            <div v-if="job?.id" class="mt-4 rounded-lg border-2 border-[#f53003] bg-[#fff2f2] p-4 dark:border-[#FF4433] dark:bg-[#1D0002]">
-                                <div class="mb-2 flex items-center gap-2">
-                                    <svg class="h-5 w-5 text-[#f53003] dark:text-[#FF4433]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                                    </svg>
-                                    <h3 class="font-medium text-[#f53003] dark:text-[#FF4433]">Auto-Fill Google Forms</h3>
-                                </div>
-                                <p class="mb-3 text-sm text-[#706f6c] dark:text-[#A1A09A]">
-                                    Run this command to automatically fill {{ receipts.length }} expense form{{ receipts.length > 1 ? 's' : '' }} in separate tabs:
-                                </p>
-                                <div class="flex gap-2">
-                                    <code class="flex-1 overflow-x-auto rounded bg-[#1b1b18] px-3 py-2 text-sm font-mono text-white dark:bg-black">
-                                        {{ fillFormCommand }}
-                                    </code>
-                                    <button
-                                        @click="copyCommand"
-                                        type="button"
-                                        class="rounded-lg border border-[#f53003] bg-white px-4 py-2 text-sm font-medium text-[#f53003] transition-colors hover:bg-[#fff2f2] dark:border-[#FF4433] dark:bg-[#161615] dark:text-[#FF4433] dark:hover:bg-[#1D0002]"
-                                    >
-                                        Copy
-                                    </button>
-                                </div>
-                                <p class="mt-2 text-xs text-[#706f6c] dark:text-[#A1A09A]">
-                                    Each receipt will open in a separate tab. Receipt images will be copied to your Desktop for easy manual upload.
-                                </p>
                             </div>
                         </div>
                     </div>

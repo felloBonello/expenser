@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreReceiptRequest;
 use App\Models\ExpenseJob;
 use App\Models\Receipt;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Prism\Prism\Enums\Provider;
@@ -23,10 +24,15 @@ class ReceiptController extends Controller
      */
     public function __invoke(StoreReceiptRequest $request)
     {
-        // Create a new expense job for this batch of receipts
-        $expenseJob = ExpenseJob::create([
-            'name' => 'Receipt batch '.now()->format('Y-m-d H:i:s'),
-        ]);
+        // Check if adding to existing job or creating new one
+        if ($request->has('job_id') && $request->input('job_id')) {
+            $expenseJob = ExpenseJob::findOrFail($request->input('job_id'));
+        } else {
+            // Create a new expense job for this batch of receipts
+            $expenseJob = ExpenseJob::create([
+                'name' => 'Receipt batch '.now()->format('Y-m-d H:i:s'),
+            ]);
+        }
 
         // Define the JSON schema for structured output using Prism Schema classes
         $itemSchema = new ObjectSchema(
@@ -102,5 +108,24 @@ class ReceiptController extends Controller
             'job' => $expenseJob->toArray(),
             'receipts' => $receipts,
         ]);
+    }
+
+    /**
+     * Delete a receipt and its associated image.
+     */
+    public function destroy(Receipt $receipt): RedirectResponse
+    {
+        $jobId = $receipt->expense_job_id;
+
+        // Delete the image file from storage
+        if (Storage::disk('public')->exists($receipt->image_path)) {
+            Storage::disk('public')->delete($receipt->image_path);
+        }
+
+        // Delete the receipt record
+        $receipt->delete();
+
+        return redirect()->route('jobs.edit', $jobId)
+            ->with('success', 'Receipt deleted successfully.');
     }
 }
