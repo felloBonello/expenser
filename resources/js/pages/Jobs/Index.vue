@@ -27,7 +27,7 @@ defineProps<{
     <div
         class="min-h-screen bg-[#FDFDFC] p-6 text-[#1b1b18] lg:p-8 dark:bg-[#0a0a0a] dark:text-[#EDEDEC]"
     >
-        <div class="mx-auto max-w-7xl">
+        <div class="mx-auto max-w-6xl">
             <div class="mb-8 flex items-center justify-between">
                 <div>
                     <h1 class="text-3xl font-semibold">Expense Jobs</h1>
@@ -75,7 +75,7 @@ defineProps<{
                             <div class="flex items-center gap-3">
                                 <h2 class="text-lg font-semibold">{{ job.name }}</h2>
                                 <span
-                                    class="rounded-full bg-[#f53003] bg-opacity-10 px-3 py-1 text-xs font-medium text-[#f53003] dark:bg-[#FF4433] dark:bg-opacity-10 dark:text-[#FF4433]"
+                                    class="rounded-full bg-opacity-10 px-3 py-1 text-xs font-bold text-black bg-[#FF4433]"
                                 >
                                     {{ job.receipts_count }} receipt{{ job.receipts_count !== 1 ? 's' : '' }}
                                 </span>

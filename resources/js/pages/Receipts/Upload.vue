@@ -267,7 +267,7 @@ const getImageUrl = (imagePath: string) => {
                                             <img
                                                 :src="getImageUrl(receipt.image_path)"
                                                 :alt="`Receipt from ${receipt.parsed_data.vendor || 'vendor'}`"
-                                                class="w-full max-w-2xl rounded-lg border border-[#e3e3e0] dark:border-[#3E3E3A]"
+                                                class="w-full max-w-xl rounded-lg border border-[#e3e3e0] dark:border-[#3E3E3A]"
                                             />
                                         </div>
                                     </div>
