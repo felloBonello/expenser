@@ -308,6 +308,54 @@ class GoogleFormAutomation
     }
 
     /**
+     * Wait for the form to be submitted by polling for success page elements
+     */
+    public function waitForFormSubmission(int $timeoutSeconds = 300): bool
+    {
+        try {
+            echo "Waiting for form submission (upload receipt and click Submit)...\n";
+
+            // Poll for success page elements
+            $startTime = time();
+            while (time() - $startTime < $timeoutSeconds) {
+                // Check for success message using JavaScript
+                $isSubmitted = $this->client->executeScript('
+                    // Check for "Your response has been recorded" text
+                    const successElement = document.querySelector(".vHW8K");
+                    if (successElement && successElement.textContent.includes("Your response has been recorded")) {
+                        return true;
+                    }
+                    
+                    // Check for "Submit another response" link
+                    const links = Array.from(document.querySelectorAll("a"));
+                    if (links.some(link => link.textContent.includes("Submit another response"))) {
+                        return true;
+                    }
+                    
+                    return false;
+                ');
+
+                if ($isSubmitted) {
+                    echo "✓ Form submitted successfully!\n";
+
+                    return true;
+                }
+
+                // Wait 1 second before checking again
+                sleep(1);
+            }
+
+            echo "Warning: Timeout waiting for form submission\n";
+
+            return false;
+        } catch (\Exception $e) {
+            echo "Error waiting for form submission: {$e->getMessage()}\n";
+
+            return false;
+        }
+    }
+
+    /**
      * Close the browser
      */
     public function close(): void

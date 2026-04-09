@@ -63,7 +63,7 @@ class FillExpenseFormCommand extends Command
 
         $this->newLine();
         $this->info('Processing receipts sequentially...');
-        $this->info('After each form is filled, manually upload the photo and submit.');
+        $this->info('The browser will automatically detect when each form is submitted.');
         $this->newLine();
 
         // Process each receipt in the job sequentially
@@ -84,17 +84,14 @@ class FillExpenseFormCommand extends Command
                 // Fill the form
                 $automation->fillExpenseForm($receipt);
 
-                // Wait for user to upload and submit
-                if ($receiptNum < $totalReceipts) {
-                    $this->warn('📎 Manually upload the receipt image and submit the form.');
-                    $this->ask('Press ENTER when you have submitted the form to continue to the next receipt');
-                    $this->newLine();
-                } else {
-                    // Last receipt
-                    $this->warn('📎 Manually upload the receipt image and submit the form.');
-                    $this->info('This is the last receipt!');
-                    $this->ask('Press ENTER when you have submitted the form to close the browser');
+                // Wait for automatic form submission detection
+                $this->warn('📎 Manually upload the receipt image and submit the form.');
+                if ($receiptNum === $totalReceipts) {
+                    $this->info('This is the last receipt - browser will close after submission.');
                 }
+
+                $automation->waitForFormSubmission();
+                $this->newLine();
             }
 
             $this->newLine();
